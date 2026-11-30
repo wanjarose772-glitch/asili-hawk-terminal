@@ -20,6 +20,16 @@ def _f(v, default=0.0):
         return default
 
 
+def _optional_f(v):
+    """Keep reported zeroes distinct from absent market-data fields."""
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
     """Return normalized tokens from GeckoTerminal new Solana pools."""
     settings = get_settings()
@@ -66,8 +76,8 @@ async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
             continue
 
         mcap = _f(attrs.get("fdv_usd") or attrs.get("market_cap_usd"))
-        liq = _f(attrs.get("reserve_in_usd"))
-        vol = _f(attrs.get("volume_usd", {}).get("h24") if isinstance(attrs.get("volume_usd"), dict) else attrs.get("volume_usd"))
+        liq = _optional_f(attrs.get("reserve_in_usd"))
+        vol = _optional_f(attrs.get("volume_usd", {}).get("h24") if isinstance(attrs.get("volume_usd"), dict) else attrs.get("volume_usd"))
         created = attrs.get("pool_created_at")
         age_min = None
         if created:
@@ -93,8 +103,8 @@ async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
             "creator": None,
             "price_usd": _f(attrs.get("base_token_price_usd")) or None,
             "market_cap": round(mcap, 2),
-            "liquidity": round(liq, 2),
-            "volume": round(vol, 2),
+            "liquidity": round(liq, 2) if liq is not None else None,
+            "volume": round(vol, 2) if vol is not None else None,
             "volume_h1": 0,
             "reply_count": 0,
             "curve_progress": 100.0,

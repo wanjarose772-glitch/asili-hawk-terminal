@@ -96,9 +96,9 @@ async def discover_opportunities(
                 if isinstance(extra, dict) and extra:
                     if extra.get("price_usd"):
                         token["price_usd"] = extra["price_usd"]
-                    if extra.get("liquidity") and extra["liquidity"] > 0:
+                    if extra.get("liquidity") is not None and extra["liquidity"] > 0:
                         token["liquidity"] = extra["liquidity"]
-                    if extra.get("volume") and extra["volume"] > 0:
+                    if extra.get("volume") is not None:
                         token["volume"] = extra["volume"]
                     for k in ("volume_h1", "volume_h6", "buys_h1", "sells_h1", "price_change_h1"):
                         if extra.get(k) is not None:

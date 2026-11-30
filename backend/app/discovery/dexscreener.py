@@ -28,6 +28,16 @@ def _safe_float(v: Any, default: float = 0.0) -> float:
         return default
 
 
+def _optional_float(v: Any) -> float | None:
+    """Preserve a provider-reported zero; return null only when the field is absent/invalid."""
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 async def enrich_token(address: str) -> dict:
     settings = get_settings()
     url = f"{settings.dexscreener_base}/tokens/v1/solana/{address}"
@@ -48,10 +58,10 @@ async def enrich_token(address: str) -> dict:
         reverse=True,
     )
     best = pairs[0]
-    liq = _safe_float(best.get("liquidity", {}).get("usd"))
-    vol_h1 = _safe_float((best.get("volume") or {}).get("h1"))
-    vol_h6 = _safe_float((best.get("volume") or {}).get("h6"))
-    vol_h24 = _safe_float((best.get("volume") or {}).get("h24"))
+    liq = _optional_float((best.get("liquidity") or {}).get("usd"))
+    vol_h1 = _optional_float((best.get("volume") or {}).get("h1"))
+    vol_h6 = _optional_float((best.get("volume") or {}).get("h6"))
+    vol_h24 = _optional_float((best.get("volume") or {}).get("h24"))
     vol = vol_h1 or vol_h6 or vol_h24
     tx_h1 = best.get("txns", {}).get("h1") or {}
     buys_h1 = int(tx_h1.get("buys") or 0)
@@ -102,14 +112,15 @@ def _pair_to_token(pair: dict, *, channel: str = "active") -> dict | None:
     if age_min is not None and age_min > max_age:
         return None
 
-    liq = _safe_float((pair.get("liquidity") or {}).get("usd"))
-    vol_h1 = _safe_float((pair.get("volume") or {}).get("h1"))
-    vol = vol_h1 or _safe_float((pair.get("volume") or {}).get("h24"))
+    liq = _optional_float((pair.get("liquidity") or {}).get("usd"))
+    vol_h1 = _optional_float((pair.get("volume") or {}).get("h1"))
+    vol_h24 = _optional_float((pair.get("volume") or {}).get("h24"))
+    vol = vol_h1 if vol_h1 is not None else vol_h24
     mcap = _safe_float(pair.get("marketCap") or pair.get("fdv"))
     max_mcap = getattr(settings, "active_max_usd_mcap", 3_000_000)
     if mcap > max_mcap:
         return None
-    if liq and liq < 1_000:
+    if liq is not None and liq > 0 and liq < 1_000:
         return None
 
     tx_h1 = (pair.get("txns") or {}).get("h1") or {}
@@ -123,8 +134,8 @@ def _pair_to_token(pair: dict, *, channel: str = "active") -> dict | None:
         "address": address,
         "price_usd": _safe_float(pair.get("priceUsd")),
         "market_cap": round(mcap, 2),
-        "liquidity": round(liq, 2),
-        "volume": round(vol, 2),
+        "liquidity": round(liq, 2) if liq is not None else None,
+        "volume": round(vol, 2) if vol is not None else None,
         "volume_h1": vol_h1,
         "buys_h1": int(tx_h1.get("buys") or 0),
         "sells_h1": int(tx_h1.get("sells") or 0),

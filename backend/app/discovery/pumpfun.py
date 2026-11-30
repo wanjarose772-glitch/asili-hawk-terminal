@@ -92,7 +92,10 @@ def normalize_coin(coin: dict, *, channel: str = "new") -> dict | None:
     if channel == "new" and mcap > 0 and mcap < 500:
         return None
 
-    real_sol = _safe_float(coin.get("real_sol_reserves") or coin.get("real_quote_reserves"))
+    reserve_raw = coin.get("real_sol_reserves")
+    if reserve_raw is None:
+        reserve_raw = coin.get("real_quote_reserves")
+    real_sol = _safe_float(reserve_raw)
     if real_sol > 1_000_000:
         real_sol = real_sol / 1e9
 
@@ -107,8 +110,10 @@ def normalize_coin(coin: dict, *, channel: str = "new") -> dict | None:
         "creator": coin.get("creator"),
         "price_usd": None,
         "market_cap": round(mcap, 2),
-        "liquidity": round(real_sol * 150, 2) if real_sol else 0,
-        "volume": 0,
+        "liquidity": round(real_sol * 150, 2) if reserve_raw is not None else None,
+        # Pump's discovery payload does not include trade volume. Dex enrichment
+        # fills this when available; null keeps an unobserved value out of the UI.
+        "volume": None,
         "reply_count": int(coin.get("reply_count") or 0),
         "curve_progress": curve_progress,
         "complete": complete,

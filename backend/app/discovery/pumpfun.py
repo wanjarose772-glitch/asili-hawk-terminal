@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.services.live_status import record_source
 
 _BROWSER_HEADERS = {
     "User-Agent": (
@@ -147,6 +148,8 @@ async def _fetch_pages(
         for attempt in range(2):
             try:
                 resp = await client.get(f"{base}/coins", params=params, headers=_BROWSER_HEADERS)
+                record_source("pump", ok=resp.is_success, code=resp.status_code,
+                              detail="http_ok" if resp.is_success else f"http_{resp.status_code}")
                 if resp.status_code == 403 or resp.status_code == 401:
                     return []  # blocked — abort this base
                 if resp.status_code != 200:
@@ -161,6 +164,7 @@ async def _fetch_pages(
                 ok = True
                 break
             except Exception:
+                record_source("pump", ok=False, code=None, detail="request_failed")
                 if attempt == 1:
                     break
                 await asyncio.sleep(0.3)

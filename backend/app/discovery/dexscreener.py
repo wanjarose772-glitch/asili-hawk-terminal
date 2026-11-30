@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.services.live_status import record_source
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; AsiliHawk/2.4; +https://asili-hawk)",
@@ -147,10 +148,13 @@ async def _search_pairs(client: httpx.AsyncClient, q: str) -> list[dict]:
     url = f"{settings.dexscreener_base}/latest/dex/search"
     try:
         resp = await client.get(url, params={"q": q})
+        record_source("dex", ok=resp.is_success, code=resp.status_code,
+                      detail="http_ok" if resp.is_success else f"http_{resp.status_code}")
         if resp.status_code != 200:
             return []
         return resp.json().get("pairs") or []
     except Exception:
+        record_source("dex", ok=False, code=None, detail="request_failed")
         return []
 
 

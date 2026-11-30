@@ -47,7 +47,7 @@ export interface Token {
 }
 
 export interface Feed<T> { count: number; results: T[]; kind?: string; }
-export interface ProviderStatus { ok: boolean | null; code?: number | null; detail?: string; ts?: number | null; }
+export interface ProviderStatus { ok: boolean | null; code?: number | null; detail?: string; tokens?: number | null; ts?: number | null; }
 export interface Health {
   status: string
   name: string
@@ -59,6 +59,9 @@ export interface Health {
   last_discover_ts?: number | null
   telegram_configured?: boolean
   helius_configured?: boolean
+  persistence?: { status?: string; durability?: string; warning?: string | null }
+  journal_writes_enabled?: boolean
+  journal_auto_paper_enabled?: boolean
 }
 export interface JournalEntry {
   id: string

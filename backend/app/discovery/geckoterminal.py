@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.config import get_settings
+from app.services.live_status import record_source
 
 GECKO_URL = "https://api.geckoterminal.com/api/v2/networks/solana/new_pools"
 
@@ -29,10 +30,13 @@ async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
                 GECKO_URL,
                 headers={"Accept": "application/json"},
             )
+            record_source("gecko", ok=resp.is_success, code=resp.status_code,
+                          detail="http_ok" if resp.is_success else f"http_{resp.status_code}")
             if resp.status_code != 200:
                 return []
             payload = resp.json()
     except Exception:
+        record_source("gecko", ok=False, code=None, detail="request_failed")
         return []
 
     pools = payload.get("data") or []

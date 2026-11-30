@@ -13,7 +13,7 @@ from app.discovery.pumpfun import fetch_pumpfun_launches
 from app.discovery.dexscreener import enrich_token, discover_new_solana_pairs
 from app.discovery.geckoterminal import fetch_gecko_new_pools
 from app.providers.helius import enrich_holders, enrich_tx_intel
-from app.services.live_status import record_source, record_discover_count
+from app.services.live_status import record_source, record_source_tokens, record_discover_count
 from app.config import get_settings
 
 
@@ -48,17 +48,12 @@ async def discover_opportunities(
             record_source(name, ok=False, code=None, detail=detail)
             provider_results.append([])
         else:
-            record_source(
-                name,
-                ok=bool(result),
-                # An empty normalized result cannot tell us whether the upstream
-                # returned an empty payload, blocked the request, or had no matches.
-                # Keep the HTTP status unknown instead of inferring a 403/0.
-                code=200 if result else None,
-                detail="ok" if result else "empty",
-            )
+            # Provider functions report actual HTTP outcomes. A normalized
+            # result cannot establish which HTTP status the upstream returned.
             provider_results.append(result)
     pump_tokens, dex_tokens, gecko_tokens = provider_results
+    for name, tokens in zip(provider_names, provider_results):
+        record_source_tokens(name, len(tokens))
 
     # If Pump is empty (403/block), Dex/Gecko become primary — keep board alive
     merged: list[dict] = []

@@ -54,11 +54,11 @@ def require_control_token(x_hawk_control_token: str | None = Header(default=None
     _require_operator(x_hawk_control_token)
 
 
-def snapshot_health() -> dict[str, str]:
-    """Expose persistence availability without returning storage paths or secrets."""
-    from app.intelligence.store import _db_path
+def snapshot_health() -> dict[str, str | None]:
+    """Expose persistence availability and durability without returning its path."""
+    from app.intelligence.store import persistence_status
 
-    return {"status": "available" if _db_path() else "unavailable"}
+    return persistence_status()
 
 
 @app.api_route("/api/health", methods=["GET", "HEAD"])
@@ -66,6 +66,7 @@ async def health():
     js = journal_stats()
     learn = learning_summary()
     source_status = get_live_status()
+    persistence = snapshot_health()
     return {
         "status": "online",
         "name": settings.app_name,
@@ -80,9 +81,10 @@ async def health():
         "last_discover_ts": source_status.get("last_discover_ts"),
         "helius_configured": bool(settings.helius_api_key),
         "telegram_configured": bool(os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID")),
-        "journal_writes_enabled": False,
+        "journal_writes_enabled": persistence.get("status") == "available",
+        "journal_auto_paper_enabled": persistence.get("status") == "available",
         "operator_api_protected": bool(settings.hawk_control_token or settings.operator_api_token),
-        "persistence": snapshot_health(),
+        "persistence": persistence,
     }
 
 

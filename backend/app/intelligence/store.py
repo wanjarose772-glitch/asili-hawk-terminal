@@ -108,6 +108,21 @@ def _db_path() -> Path | None:
     return None
 
 
+def persistence_status() -> dict[str, Any]:
+    """Report SQLite availability and whether its path is on a mounted disk."""
+    import os
+
+    path = _db_path()
+    if path is None:
+        return {"status": "unavailable", "durability": "unavailable", "warning": "SQLite could not be opened"}
+    normalized = str(path.resolve()).replace("\\", "/").lower()
+    mount = (os.getenv("RENDER_DISK_PATH") or "").replace("\\", "/").rstrip("/").lower()
+    mounted = normalized.startswith("/var/data/") or bool(mount and normalized.startswith(mount + "/"))
+    durability = "mounted_disk" if mounted else "ephemeral" if normalized.startswith("/tmp/") else "unknown"
+    warning = None if mounted else "Set DB_PATH inside a mounted persistent disk; export the journal before redeploying."
+    return {"status": "available", "durability": durability, "warning": warning}
+
+
 def record_snapshot(token: dict) -> None:
     path = _db_path()
     if not path:

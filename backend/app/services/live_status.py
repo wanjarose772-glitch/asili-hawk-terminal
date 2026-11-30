@@ -10,21 +10,29 @@ import time
 from typing import Any
 
 _status: dict[str, Any] = {
-    "pump": {"ok": None, "code": None, "detail": "unknown", "ts": None},
-    "dex": {"ok": None, "code": None, "detail": "unknown", "ts": None},
-    "gecko": {"ok": None, "code": None, "detail": "unknown", "ts": None},
+    "pump": {"ok": None, "code": None, "detail": "unknown", "tokens": None, "ts": None},
+    "dex": {"ok": None, "code": None, "detail": "unknown", "tokens": None, "ts": None},
+    "gecko": {"ok": None, "code": None, "detail": "unknown", "tokens": None, "ts": None},
     "last_discover_n": 0,
     "last_discover_ts": None,
 }
 
 
 def record_source(name: str, *, ok: bool, code: int | None = None, detail: str = "") -> None:
+    previous = _status.get(name) or {}
     _status[name] = {
         "ok": ok,
         "code": code,
         "detail": detail[:200],
+        "tokens": previous.get("tokens"),
         "ts": time.time(),
     }
+
+
+def record_source_tokens(name: str, count: int) -> None:
+    """Record normalized discovery yield without inventing an HTTP status."""
+    if name in _status:
+        _status[name]["tokens"] = max(0, int(count))
 
 
 def record_discover_count(n: int) -> None:

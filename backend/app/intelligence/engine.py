@@ -919,9 +919,24 @@ def analyze_token(token: dict) -> dict:
     return result
 
 
-def rank_tokens(tokens: list[dict]) -> list[dict]:
-    scored = [analyze_token(t) for t in tokens]
-    scored = [t for t in scored if (t.get("hawk_score") or 0) > 0]
+def rank_tokens(tokens: list[dict], diagnostics: dict[str, int] | None = None) -> list[dict]:
+    scored = []
+    for token in tokens:
+        reasons = _hard_reject(token)
+        if reasons:
+            if diagnostics is not None:
+                for reason in reasons:
+                    diagnostics[reason] = diagnostics.get(reason, 0) + 1
+            continue
+        if not token.get("address"):
+            if diagnostics is not None:
+                diagnostics["dropped_missing_address"] = diagnostics.get("dropped_missing_address", 0) + 1
+            continue
+        if _f(token.get("market_cap")) <= 0:
+            if diagnostics is not None:
+                diagnostics["dropped_no_mcap"] = diagnostics.get("dropped_no_mcap", 0) + 1
+            continue
+        scored.append(analyze_token(token))
 
     def window_rank(x):
         """Prefer actionable + runner candidates; bury silent noise."""

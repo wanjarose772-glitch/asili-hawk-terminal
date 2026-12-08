@@ -12,6 +12,8 @@ import httpx
 
 from app.config import get_settings
 from app.services.live_status import record_source
+from app.services.live_status import get_live_status
+from app.discovery.provider_cache import cached_tokens, note_failure, remember_tokens, should_skip
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; AsiliHawk/2.4; +https://asili-hawk)",
@@ -230,6 +232,8 @@ async def _boosted_and_profiles(client: httpx.AsyncClient) -> list[dict]:
 async def discover_new_solana_pairs(limit: int = 40) -> list[dict]:
     """Multi-query search + boosts/profiles — works when Pump is 403."""
     settings = get_settings()
+    if should_skip("dex"):
+        return cached_tokens("dex")[:limit]
     queries = ["SOL", "pump", "meme", "ai", "cat", "dog"]
     results: list[dict] = []
     seen: set[str] = set()
@@ -274,4 +278,14 @@ async def discover_new_solana_pairs(limit: int = 40) -> list[dict]:
             -(t.get("market_cap") or 0),
         )
     )
-    return results[:limit]
+    if results:
+        remember_tokens("dex", results)
+        return results[:limit]
+    provider_status = (get_live_status().get("dex") or {})
+    code = provider_status.get("code")
+    if code is not None and code >= 400 or not provider_status.get("ok"):
+        stale = note_failure("dex")
+        if stale:
+            record_source("dex", ok=False, code=code, detail=f"http_{code}_stale_cache" if code else "request_failed_stale_cache")
+        return stale[:limit]
+    return cached_tokens("dex")[:limit]

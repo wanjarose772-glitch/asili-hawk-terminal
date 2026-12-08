@@ -9,6 +9,7 @@ import httpx
 
 from app.config import get_settings
 from app.services.live_status import record_source
+from app.discovery.provider_cache import cached_tokens, note_failure, remember_tokens, should_skip
 
 GECKO_URL = "https://api.geckoterminal.com/api/v2/networks/solana/new_pools"
 
@@ -34,6 +35,8 @@ async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
     """Return normalized tokens from GeckoTerminal new Solana pools."""
     settings = get_settings()
     out: list[dict] = []
+    if should_skip("gecko"):
+        return cached_tokens("gecko")[:limit]
     try:
         async with httpx.AsyncClient(timeout=get_settings().provider_timeout_seconds) as client:
             resp = await client.get(
@@ -43,11 +46,15 @@ async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
             record_source("gecko", ok=resp.is_success, code=resp.status_code,
                           detail="http_ok" if resp.is_success else f"http_{resp.status_code}")
             if resp.status_code != 200:
-                return []
+                stale = note_failure("gecko")
+                if stale:
+                    record_source("gecko", ok=False, code=resp.status_code, detail=f"http_{resp.status_code}_stale_cache")
+                return stale[:limit]
             payload = resp.json()
     except Exception:
-        record_source("gecko", ok=False, code=None, detail="request_failed")
-        return []
+        stale = note_failure("gecko")
+        record_source("gecko", ok=False, code=None, detail="request_failed_stale_cache" if stale else "request_failed")
+        return stale[:limit]
 
     pools = payload.get("data") or []
     included = payload.get("included") or []
@@ -118,4 +125,6 @@ async def fetch_gecko_new_pools(limit: int = 25) -> list[dict]:
         })
         if len(out) >= limit:
             break
-    return out
+    if out:
+        remember_tokens("gecko", out)
+    return out or cached_tokens("gecko")[:limit]

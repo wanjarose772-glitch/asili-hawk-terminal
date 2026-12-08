@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.discovery.aggregator import discover_opportunities
 from app.intelligence.engine import rank_tokens, top_opportunities
 from app.services.alerts import scan_and_alert
+from app.services.live_status import record_scoring, record_radar_counts
 
 _settings = get_settings()
 _cache: TTLCache = TTLCache(maxsize=16, ttl=max(18, _settings.cache_ttl_seconds))
@@ -116,7 +117,9 @@ def _public(t: dict) -> dict:
 async def _scan_hawk_feed(limit: int, key: str) -> list[dict]:
     """Run one source scan and cache a normalized, ranked feed."""
     raw = await discover_opportunities(limit=max(limit + 40, 80), enrich=True)
-    ranked = rank_tokens(raw)
+    rejects: dict[str, int] = {}
+    ranked = rank_tokens(raw, diagnostics=rejects)
+    record_scoring(scored=len(ranked), rejected=rejects)
 
     def _op_key(x: dict):
         ladder = x.get("ladder") or "NOISE"
@@ -178,7 +181,7 @@ async def get_top5() -> list[dict]:
     return feed[:5]
 
 
-async def get_radar(kind: str) -> list[dict]:
+async def _get_radar_untracked(kind: str) -> list[dict]:
     feed = await get_hawk_feed(40)
     if kind == "graduation":
         return [t for t in feed if t.get("signal") == "graduating" or t.get("lifecycle") == "GRADUATING"][:15]
@@ -237,6 +240,10 @@ async def get_radar(kind: str) -> list[dict]:
             or (t.get("runner_score") or 0) >= 52
         ]
         band = [t for t in band if t.get("ladder") != "NOISE" or t.get("winner_watch")]
+        # Keep identity+mcap-qualified discoveries visible as WATCH/AVOID when
+        # the scarce operator focus filters find no candidates.
+        if not band:
+            band = feed
         band.sort(
             key=lambda x: (
                 0 if x.get("winner_watch") or x.get("volume_watch") or (x.get("runner_score") or 0) >= 70 else
@@ -269,6 +276,12 @@ async def get_radar(kind: str) -> list[dict]:
         band.sort(key=lambda x: (order.get(x.get("ladder") or "", 9), -(x.get("lottery_score") or x.get("breakout_score") or 0)))
         return band[:30]
     return feed[:15]
+
+
+async def get_radar(kind: str) -> list[dict]:
+    result = await _get_radar_untracked(kind)
+    record_radar_counts({kind: len(result)})
+    return result
 
 
 async def get_stats() -> dict[str, Any]:

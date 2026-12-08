@@ -15,6 +15,11 @@ _status: dict[str, Any] = {
     "gecko": {"ok": None, "code": None, "detail": "unknown", "tokens": None, "ts": None},
     "last_discover_n": 0,
     "last_discover_ts": None,
+    "scored_n": 0,
+    "rejected_n": 0,
+    "reject_reasons": {},
+    "discovery_reject_reasons": {},
+    "radar_n": {},
 }
 
 
@@ -40,6 +45,23 @@ def record_discover_count(n: int) -> None:
     _status["last_discover_ts"] = time.time()
 
 
+def record_discovery_rejections(rejected: dict[str, int]) -> None:
+    _status["discovery_reject_reasons"] = {str(k): max(0, int(v)) for k, v in rejected.items() if v}
+
+
+def record_scoring(*, scored: int, rejected: dict[str, int]) -> None:
+    _status["scored_n"] = max(0, int(scored))
+    combined = dict(_status.get("discovery_reject_reasons") or {})
+    for key, value in rejected.items():
+        combined[key] = combined.get(key, 0) + value
+    _status["reject_reasons"] = {str(k): max(0, int(v)) for k, v in combined.items() if v}
+    _status["rejected_n"] = sum(_status["reject_reasons"].values())
+
+
+def record_radar_counts(counts: dict[str, int]) -> None:
+    _status["radar_n"].update({str(k): max(0, int(v)) for k, v in counts.items()})
+
+
 def get_live_status() -> dict[str, Any]:
     return {
         "pump": _status.get("pump"),
@@ -47,6 +69,10 @@ def get_live_status() -> dict[str, Any]:
         "gecko": _status.get("gecko"),
         "last_discover_n": _status.get("last_discover_n"),
         "last_discover_ts": _status.get("last_discover_ts"),
+        "scored_n": _status.get("scored_n", 0),
+        "rejected_n": _status.get("rejected_n", 0),
+        "reject_reasons": dict(_status.get("reject_reasons") or {}),
+        "radar_n": dict(_status.get("radar_n") or {}),
         "note": "ok=null means not probed this process lifetime",
     }
 

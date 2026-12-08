@@ -13,8 +13,21 @@ from app.discovery.pumpfun import fetch_pumpfun_launches
 from app.discovery.dexscreener import enrich_token, discover_new_solana_pairs
 from app.discovery.geckoterminal import fetch_gecko_new_pools
 from app.providers.helius import enrich_holders, enrich_tx_intel
-from app.services.live_status import record_source, record_source_tokens, record_discover_count
+from app.services.live_status import record_source, record_source_tokens, record_discover_count, record_discovery_rejections
 from app.config import get_settings
+
+
+def _normalize_discovery_token(token: dict, source_hint: str) -> dict:
+    """Align provider payloads to scorer identity and market fields without fabricating values."""
+    item = dict(token)
+    item["address"] = item.get("address") or item.get("mint") or item.get("token_address")
+    item["ticker"] = item.get("ticker") or item.get("symbol")
+    item["symbol"] = item.get("symbol") or item.get("ticker")
+    item["market_cap"] = item.get("market_cap")
+    item["source"] = item.get("source") or source_hint
+    item["stage"] = item.get("stage") or ("bonding" if item.get("curve_progress") is not None and item.get("curve_progress") < 100 else "graduated")
+    item.setdefault("reply_count", 0)
+    return item
 
 
 async def discover_opportunities(
@@ -51,26 +64,37 @@ async def discover_opportunities(
             # Provider functions report actual HTTP outcomes. A normalized
             # result cannot establish which HTTP status the upstream returned.
             provider_results.append(result)
-    pump_tokens, dex_tokens, gecko_tokens = provider_results
+    pump_tokens, dex_tokens, gecko_tokens = ([
+        _normalize_discovery_token(t, name) for t in tokens if isinstance(t, dict)
+    ] for name, tokens in zip(provider_names, provider_results))
     for name, tokens in zip(provider_names, provider_results):
         record_source_tokens(name, len(tokens))
 
     # If Pump is empty (403/block), Dex/Gecko become primary — keep board alive
     merged: list[dict] = []
     seen: set[str] = set()
+    rejects: dict[str, int] = {}
     primary = pump_tokens if pump_tokens else (list(dex_tokens or []) + list(gecko_tokens or []))
     secondary = (list(dex_tokens or []) + list(gecko_tokens or [])) if pump_tokens else list(pump_tokens or [])
 
     for t in primary:
         addr = t.get("address") or ""
-        if not addr or addr in seen:
+        if not addr:
+            rejects["dropped_missing_address"] = rejects.get("dropped_missing_address", 0) + 1
+            continue
+        if addr in seen:
+            rejects["dropped_duplicate_address"] = rejects.get("dropped_duplicate_address", 0) + 1
             continue
         seen.add(addr)
         merged.append(t)
 
     for t in secondary:
         addr = t.get("address") or ""
-        if not addr or addr in seen:
+        if not addr:
+            rejects["dropped_missing_address"] = rejects.get("dropped_missing_address", 0) + 1
+            continue
+        if addr in seen:
+            rejects["dropped_duplicate_address"] = rejects.get("dropped_duplicate_address", 0) + 1
             continue
         seen.add(addr)
         merged.append(t)
@@ -126,6 +150,7 @@ async def discover_opportunities(
     # Prefer any non-empty feed when Pump is blocked
     try:
         record_discover_count(len(merged))
+        record_discovery_rejections(rejects)
     except Exception:
         pass
     return merged[: max(limit, 40)] if merged else []

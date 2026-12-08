@@ -13,7 +13,12 @@ import httpx
 from app.config import get_settings
 from app.services.live_status import record_source
 from app.services.live_status import get_live_status
-from app.discovery.provider_cache import cached_tokens, note_failure, remember_tokens, should_skip
+from app.discovery.provider_cache import (
+    cached_tokens, merge_cached_tokens, note_failure, remember_tokens, should_skip,
+)
+
+_search_failures = 0
+_search_error_code: int | None = None
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; AsiliHawk/2.4; +https://asili-hawk)",
@@ -91,6 +96,9 @@ async def enrich_token(address: str) -> dict:
         "age_minutes_dex": age_min,
         "price_change_m5": _safe_float(best.get("priceChange", {}).get("m5")),
         "url": best.get("url"),
+        # Used only by the boosts/profile discovery path to avoid refetching
+        # the same token's pair endpoint.
+        "_pair": best,
     }
 
 
@@ -157,6 +165,7 @@ def _pair_to_token(pair: dict, *, channel: str = "active") -> dict | None:
 
 
 async def _search_pairs(client: httpx.AsyncClient, q: str) -> list[dict]:
+    global _search_failures, _search_error_code
     settings = get_settings()
     url = f"{settings.dexscreener_base}/latest/dex/search"
     try:
@@ -164,9 +173,12 @@ async def _search_pairs(client: httpx.AsyncClient, q: str) -> list[dict]:
         record_source("dex", ok=resp.is_success, code=resp.status_code,
                       detail="http_ok" if resp.is_success else f"http_{resp.status_code}")
         if resp.status_code != 200:
+            _search_failures += 1
+            _search_error_code = resp.status_code
             return []
         return resp.json().get("pairs") or []
     except Exception:
+        _search_failures += 1
         record_source("dex", ok=False, code=None, detail="request_failed")
         return []
 
@@ -202,30 +214,17 @@ async def _boosted_and_profiles(client: httpx.AsyncClient) -> list[dict]:
             uniq.append(m)
 
     tokens: list[dict] = []
-    for mint in uniq[:30]:
+    # This is an optional top-up. Bound calls tightly: the previous path could
+    # issue two requests per mint for as many as 30 mints in one scan.
+    for mint in uniq[:5]:
         extra = await enrich_token(mint)
-        if not extra or not extra.get("market_cap"):
-            # still try minimal from enrich
-            pass
-        # re-fetch pair list for symbol
-        url = f"{get_settings().dexscreener_base}/tokens/v1/solana/{mint}"
-        try:
-            resp = await client.get(url)
-            if resp.status_code != 200:
-                continue
-            pairs = resp.json()
-            if not isinstance(pairs, list) or not pairs:
-                continue
-            pairs = sorted(pairs, key=lambda p: _safe_float((p.get("liquidity") or {}).get("usd")), reverse=True)
-            tok = _pair_to_token(pairs[0], channel="active")
-            if tok:
-                # merge enrich volume
-                for k in ("volume", "volume_h1", "buys_h1", "sells_h1", "price_change_h1"):
-                    if extra.get(k):
-                        tok[k] = extra[k]
-                tokens.append(tok)
-        except Exception:
-            continue
+        pair = extra.get("_pair")
+        tok = _pair_to_token(pair, channel="active") if isinstance(pair, dict) else None
+        if tok:
+            for k in ("volume", "volume_h1", "buys_h1", "sells_h1", "price_change_h1"):
+                if extra.get(k) is not None:
+                    tok[k] = extra[k]
+            tokens.append(tok)
     return tokens
 
 
@@ -234,7 +233,12 @@ async def discover_new_solana_pairs(limit: int = 40) -> list[dict]:
     settings = get_settings()
     if should_skip("dex"):
         return cached_tokens("dex")[:limit]
-    queries = ["SOL", "pump", "meme", "ai", "cat", "dog"]
+    global _search_failures, _search_error_code
+    _search_failures = 0
+    _search_error_code = None
+    # Three broad queries preserve useful coverage without bursting six
+    # concurrent requests at a provider already returning 429s.
+    queries = ["SOL", "pump", "meme"]
     results: list[dict] = []
     seen: set[str] = set()
 
@@ -254,20 +258,22 @@ async def discover_new_solana_pairs(limit: int = 40) -> list[dict]:
             seen.add(addr)
             results.append(tok)
 
-        # boosts / profiles fill runners
+        # Boost/profile calls are an optional bounded top-up only when the
+        # regular search feed is thin.
         try:
-            # Search results are already usable. Do not let the optional,
-            # sequential profile enrichment hold them past the provider budget.
-            boost_timeout = min(2.0, max(0.1, settings.provider_timeout_seconds * 0.2))
-            boosted = await asyncio.wait_for(
-                _boosted_and_profiles(client), timeout=boost_timeout
-            )
-            for tok in boosted:
-                addr = tok["address"]
-                if addr in seen:
-                    continue
-                seen.add(addr)
-                results.append(tok)
+            if len(results) < min(12, limit) and not _search_failures:
+                # Search results are already usable. Do not let the optional,
+                # sequential profile enrichment hold them past the provider budget.
+                boost_timeout = min(2.0, max(0.1, settings.provider_timeout_seconds * 0.2))
+                boosted = await asyncio.wait_for(
+                    _boosted_and_profiles(client), timeout=boost_timeout
+                )
+                for tok in boosted:
+                    addr = tok["address"]
+                    if addr in seen:
+                        continue
+                    seen.add(addr)
+                    results.append(tok)
         except Exception:
             pass
 
@@ -279,6 +285,14 @@ async def discover_new_solana_pairs(limit: int = 40) -> list[dict]:
         )
     )
     if results:
+        if _search_failures:
+            # Partial HTTP success must not replace a broader last-good feed.
+            combined = merge_cached_tokens("dex", results)
+            note_failure("dex")
+            code = _search_error_code
+            detail = f"http_{code}_partial_stale_cache" if code else "request_failed_partial_stale_cache"
+            record_source("dex", ok=False, code=code, detail=detail)
+            return combined[:limit]
         remember_tokens("dex", results)
         return results[:limit]
     provider_status = (get_live_status().get("dex") or {})
@@ -287,5 +301,11 @@ async def discover_new_solana_pairs(limit: int = 40) -> list[dict]:
         stale = note_failure("dex")
         if stale:
             record_source("dex", ok=False, code=code, detail=f"http_{code}_stale_cache" if code else "request_failed_stale_cache")
+        return stale[:limit]
+    if _search_failures:
+        stale = note_failure("dex")
+        code = _search_error_code
+        detail = f"http_{code}_stale_cache" if code else "request_failed_stale_cache"
+        record_source("dex", ok=False, code=code, detail=detail)
         return stale[:limit]
     return cached_tokens("dex")[:limit]

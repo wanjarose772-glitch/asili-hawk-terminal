@@ -14,6 +14,8 @@ _status: dict[str, Any] = {
     "dex": {"ok": None, "code": None, "detail": "unknown", "tokens": None, "ts": None},
     "gecko": {"ok": None, "code": None, "detail": "unknown", "tokens": None, "ts": None},
     "last_discover_n": 0,
+    "last_discover_live_n": 0,
+    "last_discover_cached_n": 0,
     "last_discover_ts": None,
     "scored_n": 0,
     "rejected_n": 0,
@@ -40,8 +42,10 @@ def record_source_tokens(name: str, count: int) -> None:
         _status[name]["tokens"] = max(0, int(count))
 
 
-def record_discover_count(n: int) -> None:
+def record_discover_count(n: int, *, live_n: int = 0, cached_n: int = 0) -> None:
     _status["last_discover_n"] = n
+    _status["last_discover_live_n"] = max(0, int(live_n))
+    _status["last_discover_cached_n"] = max(0, int(cached_n))
     _status["last_discover_ts"] = time.time()
 
 
@@ -68,6 +72,8 @@ def get_live_status() -> dict[str, Any]:
         "dex": _status.get("dex"),
         "gecko": _status.get("gecko"),
         "last_discover_n": _status.get("last_discover_n"),
+        "last_discover_live_n": _status.get("last_discover_live_n", 0),
+        "last_discover_cached_n": _status.get("last_discover_cached_n", 0),
         "last_discover_ts": _status.get("last_discover_ts"),
         "scored_n": _status.get("scored_n", 0),
         "rejected_n": _status.get("rejected_n", 0),

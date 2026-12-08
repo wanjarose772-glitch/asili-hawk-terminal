@@ -27,6 +27,8 @@ def _public(t: dict) -> dict:
         "name": t.get("name"),
         "address": t.get("address"),
         "source": t.get("source"),
+        "source_freshness": "CACHED" if t.get("_provider_cached") else "LIVE",
+        "source_age_seconds": t.get("_provider_cache_age_seconds"),
         "stage": t.get("stage"),
         "lifecycle": t.get("lifecycle"),
         "signal": t.get("signal"),
@@ -164,13 +166,14 @@ async def get_prime(limit: int = 10) -> list[dict]:
     primes = [
         t
         for t in feed
-        if t.get("signal") == "prime"
+        if t.get("source_freshness") != "CACHED"
+        and (t.get("signal") == "prime"
         or (
             (t.get("hawk_score") or 0) >= 78
             and (t.get("rug_risk") or 100) < 48
             and (t.get("confidence") or 0) >= 55
             and (t.get("reply_count") or 0) >= 6
-        )
+        ))
     ]
     return primes[:limit]
 

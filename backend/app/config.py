@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     hybrid_postgrad_max: int = 180
 
     min_reply_count: int = 0
-    cache_ttl_seconds: int = 25
+    # Avoid re-running broad provider discovery on every page/API request.
+    cache_ttl_seconds: int = 90
     provider_timeout_seconds: float = 10.0
     enrichment_timeout_seconds: float = 6.0
 

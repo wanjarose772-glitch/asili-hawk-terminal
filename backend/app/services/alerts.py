@@ -61,6 +61,8 @@ async def scan_and_alert(feed: list[dict]) -> int:
         return 0
     sent = 0
     for t in feed:
+        if t.get("_provider_cached") or t.get("source_freshness") == "CACHED":
+            continue
         # Defense in depth: every alert path must pass the same explicit
         # posture and hard rug-risk ceiling.
         rug_value = t.get("rug_risk")

@@ -78,6 +78,8 @@ async def health():
         "mode": "paper_journal",
         "providers": {name: source_status.get(name) for name in ("pump", "dex", "gecko")},
         "last_discover_n": source_status.get("last_discover_n"),
+        "last_discover_live_n": source_status.get("last_discover_live_n"),
+        "last_discover_cached_n": source_status.get("last_discover_cached_n"),
         "last_discover_ts": source_status.get("last_discover_ts"),
         "scored_n": source_status.get("scored_n"),
         "rejected_n": source_status.get("rejected_n"),

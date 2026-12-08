@@ -103,14 +103,18 @@ async def discover_opportunities(
         # Enrich top candidates with live DexScreener stats (price, vol, liq)
         # Prefer active/graduated names for volume (CLOVER-class)
         ranked = sorted(
-            [t for t in merged if t.get("source") in ("pump.fun", "geckoterminal", "dexscreener")],
+            [
+                t for t in merged
+                if t.get("source") in ("pump.fun", "geckoterminal", "dexscreener")
+                and any(t.get(field) is None for field in ("liquidity", "volume", "market_cap"))
+            ],
             key=lambda x: (
                 0 if x.get("discovery_channel") == "active" else 1,
                 0 if x.get("complete") else 1,
                 -(x.get("market_cap") or 0),
             ),
         )
-        to_enrich = ranked[:12]
+        to_enrich = ranked[:6]
         if to_enrich:
             enrich_results = await asyncio.gather(
                 *[enrich_token(t["address"]) for t in to_enrich],
@@ -149,7 +153,8 @@ async def discover_opportunities(
 
     # Prefer any non-empty feed when Pump is blocked
     try:
-        record_discover_count(len(merged))
+        cached_n = sum(1 for token in merged if token.get("_provider_cached"))
+        record_discover_count(len(merged), live_n=len(merged) - cached_n, cached_n=cached_n)
         record_discovery_rejections(rejects)
     except Exception:
         pass

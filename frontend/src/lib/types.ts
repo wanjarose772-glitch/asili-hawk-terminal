@@ -5,6 +5,8 @@ export interface Token {
   name?: string | null
   address?: string | null
   source?: string | null
+  source_freshness?: string | null
+  source_age_seconds?: number | null
   stage?: string | null
   lifecycle?: string | null
   signal?: string | null
@@ -58,6 +60,8 @@ export interface Health {
   journal_entries?: number
   providers?: Record<string, ProviderStatus>
   last_discover_n?: number
+  last_discover_live_n?: number
+  last_discover_cached_n?: number
   last_discover_ts?: number | null
   telegram_configured?: boolean
   helius_configured?: boolean

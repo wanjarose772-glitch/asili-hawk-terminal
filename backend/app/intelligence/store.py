@@ -18,6 +18,7 @@ from threading import Lock
 from typing import Any
 
 _lock = Lock()
+DISCOVERY_CACHE_TTL_SECONDS = 180
 
 
 def _db_candidates() -> list[Path]:
@@ -86,6 +87,15 @@ def _db_path() -> Path | None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_snap_addr_ts ON snapshots(address, ts)"
             )
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS provider_discovery_cache (
+                    provider TEXT NOT NULL,
+                    address TEXT NOT NULL,
+                    observed_at REAL NOT NULL,
+                    payload TEXT NOT NULL,
+                    PRIMARY KEY(provider, address)
+                )"""
+            )
             # creator_stats is a mirror of the distinct-mint count kept in
             # creator_mints (see record_creator_event). It is written only
             # from there now — record_snapshot used to also increment it
@@ -106,6 +116,69 @@ def _db_path() -> Path | None:
         except Exception:
             continue
     return None
+
+
+def save_provider_discovery(name: str, tokens: list[dict], *, merge: bool = False) -> None:
+    """Persist a bounded last-good provider feed; mounted DB_PATH survives deploys."""
+    path = _db_path()
+    if not path or not tokens:
+        return
+    now = time.time()
+    try:
+        with _lock:
+            conn = sqlite3.connect(str(path), timeout=5)
+            if not merge:
+                conn.execute("DELETE FROM provider_discovery_cache WHERE provider = ?", (name,))
+            for token in tokens:
+                address = str(token.get("address") or token.get("mint") or "")
+                if not address:
+                    continue
+                payload = dict(token)
+                payload.pop("_provider_cached", None)
+                payload.pop("_provider_cache_age_seconds", None)
+                conn.execute(
+                    """INSERT INTO provider_discovery_cache(provider,address,observed_at,payload)
+                       VALUES (?,?,?,?) ON CONFLICT(provider,address) DO UPDATE SET
+                       observed_at=excluded.observed_at,payload=excluded.payload""",
+                    (name, address, now, json.dumps(payload, separators=(",", ":"))),
+                )
+            conn.execute(
+                "DELETE FROM provider_discovery_cache WHERE observed_at < ?",
+                (now - DISCOVERY_CACHE_TTL_SECONDS,),
+            )
+            conn.commit()
+            conn.close()
+    except Exception:
+        return
+
+
+def load_provider_discovery(name: str) -> list[dict]:
+    """Load unexpired provider rows and make their cached age explicit."""
+    path = _db_path()
+    if not path:
+        return []
+    now = time.time()
+    try:
+        with _lock:
+            conn = sqlite3.connect(str(path), timeout=5)
+            rows = conn.execute(
+                "SELECT observed_at,payload FROM provider_discovery_cache "
+                "WHERE provider = ? AND observed_at >= ? ORDER BY observed_at DESC",
+                (name, now - DISCOVERY_CACHE_TTL_SECONDS),
+            ).fetchall()
+            conn.close()
+        result = []
+        for observed_at, payload in rows:
+            try:
+                token = json.loads(payload)
+            except (TypeError, ValueError):
+                continue
+            token["_provider_cached"] = True
+            token["_provider_cache_age_seconds"] = max(0, int(now - float(observed_at)))
+            result.append(token)
+        return result
+    except Exception:
+        return []
 
 
 def persistence_status() -> dict[str, Any]:

@@ -297,7 +297,9 @@ async def get_stats() -> dict[str, Any]:
         "breakout_30k": sum(1 for t in feed if (t.get("market_cap") or 0) >= 30_000),
         "path_high": sum(1 for t in feed if t.get("breakout_label") == "HIGH_PATH_TO_100K"),
         "lottery_n": sum(1 for t in feed if t.get("ladder") == "LOTTERY"),
-        "focus_n": sum(1 for t in feed if t.get("operator_priority")),
+        # Keep the summary count identical to the actual Focus radar result,
+        # including its intentional fallback to qualified discoveries.
+        "focus_n": len(await _get_radar_untracked("focus")),
         "updated_at": int(time.time()),
         "version": _settings.version,
     }

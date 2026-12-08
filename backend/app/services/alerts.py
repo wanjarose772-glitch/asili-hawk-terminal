@@ -61,8 +61,13 @@ async def scan_and_alert(feed: list[dict]) -> int:
         return 0
     sent = 0
     for t in feed:
+        # Defense in depth: every alert path must pass the same explicit
+        # posture and hard rug-risk ceiling.
+        rug_value = t.get("rug_risk")
+        if t.get("entry_state") == "AVOID" or not isinstance(rug_value, (int, float)) or rug_value >= 55:
+            continue
         ladder = t.get("ladder")
-        rug = t.get("rug_risk") or 100
+        rug = rug_value
         focus = t.get("focus_score") or 0
         # High-quality lottery
         if (

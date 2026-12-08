@@ -119,7 +119,7 @@ def persistence_status() -> dict[str, Any]:
     mount = (os.getenv("RENDER_DISK_PATH") or "").replace("\\", "/").rstrip("/").lower()
     mounted = normalized.startswith("/var/data/") or bool(mount and normalized.startswith(mount + "/"))
     durability = "mounted_disk" if mounted else "ephemeral" if normalized.startswith("/tmp/") else "unknown"
-    warning = None if mounted else "Set DB_PATH inside a mounted persistent disk; export the journal before redeploying."
+    warning = None if mounted else "Durability is not confirmed. Mount a Render disk at /var/data and set DB_PATH=/var/data/hawk_snapshots.db; export the journal before redeploying."
     return {"status": "available", "durability": durability, "warning": warning}
 
 

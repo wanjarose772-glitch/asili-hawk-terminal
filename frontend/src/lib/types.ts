@@ -32,10 +32,12 @@ export interface Token {
   dex_url?: string | null
   is_live?: boolean | null
   price_change_m5?: number | null
-  holder_quality?: number | null
+  holder_quality?: number | Record<string, unknown> | null
   holder_top1_pct?: number | null
   holder_top10_pct?: number | null
   smart_money?: Record<string, unknown> | null
+  missing_channels?: string[] | null
+  convergence_label?: string | null
   creator_intel?: Record<string, unknown> | null
   wash_score?: number | null
   breakout_score?: number | null

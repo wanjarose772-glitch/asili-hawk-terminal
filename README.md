@@ -62,7 +62,7 @@ Strategies show rule matches against the current feed. Their historical performa
 
 ## Deployment
 
-Build and run the included Dockerfile for a single-container deployment. Configure a persistent writable volume for SQLite before relying on historical records. Supply provider keys and the control token as server environment variables. Set `CORS_ORIGINS` to exact trusted origins. No production deployment or publishing has been performed.
+For the Render Terminal service, mount a persistent disk at `/var/data` and set the server environment variable `DB_PATH=/var/data/hawk_snapshots.db`. The default `DB_PATH=data/hawk_snapshots.db` is suitable for local development only; an ephemeral path does not provide durable journal or snapshot history. `/api/health` reports durability as unknown until a persistent disk path is confirmed. Keep provider keys and `HAWK_CONTROL_TOKEN` in Render environment settings, and set `CORS_ORIGINS` to exact trusted origins.
 
 ## Provider notes
 
